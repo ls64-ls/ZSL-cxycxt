@@ -1,0 +1,56 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: ai-service
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: "jdbc:mysql://127.0.0.1:3307/ai_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
+    username: root
+    password: root123456
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    serialization:
+      write-dates-as-timestamps: false
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:18848
+        ip: 127.0.0.1
+
+rocketmq:
+  name-server: 127.0.0.1:19876
+  producer:
+    group: ai-producer
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+rcyc:
+  ai:
+    llm:
+      base-url: https://api.deepseek.com/v1
+      api-key: sk-5546b39ccbdf44e6b9dff014f8836844
+      model: deepseek-chat
+      timeout-ms: 30000
+  internal:
+    token: rcyc-internal-2024
+  mq:
+    extract-topic: job-extract-topic
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    edu.niit.rcyc.ai: info

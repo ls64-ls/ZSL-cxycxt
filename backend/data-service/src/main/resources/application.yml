@@ -1,0 +1,80 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: data-service
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3307/data_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+    username: root
+    password: root123456
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:18848
+        ip: 127.0.0.1
+  redis:
+    host: 127.0.0.1
+    port: 6379
+  elasticsearch:
+    uris: http://127.0.0.1:19200
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+
+rocketmq:
+  name-server: 127.0.0.1:19876
+  producer:
+    group: data-producer
+    retry-times-when-send-failed: 3
+    retry-times-when-send-async-failed: 3
+
+feign:
+  client:
+    config:
+      default:
+        connect-timeout: 3000
+        read-timeout: 5000
+
+rcyc:
+  mq:
+    enabled: true
+    import-topic: job-data-import-topic
+    extract-topic: job-extract-topic
+  internal:
+    token: rcyc-internal-2024
+  import:
+    dir: ./data/import
+  report:
+    dir: ./data/report
+  collect:
+    scan-ms: 60000
+    initial-delay-ms: 30000
+  cache:
+    ttl-seconds: 60
+  embedding:
+    provider: local
+    dimensions: 256
+    base-url: ""
+    api-key: ""
+    model: BAAI/bge-m3
+    timeout-ms: 10000
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+logging:
+  level:
+    edu.niit.rcyc.data: info
