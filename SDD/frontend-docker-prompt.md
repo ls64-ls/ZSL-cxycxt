@@ -44,6 +44,90 @@
 - 为前端新增独立镜像会引入“双 Nginx”或“替换现有 Nginx”的拓扑选择；本提示词**不得自行改变** compose 或现有 Nginx 配置。
 - 若需要把前端镜像接入 compose，必须把拓扑变更作为待批准决策显式列出，并取得单独授权后再修改 `deploy/docker-compose.yml`。
 
+### 推荐基线（参考草案，需按实际构建验证）
+
+以下内容用于让产出可直接落地，**不是免验证结论**；执行修改模式并获授权后，才可写入 `frontend/`。
+
+`frontend/Dockerfile`（静态托管方案）：
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM node:22-alpine AS builder
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+RUN npm run build
+
+FROM nginx:1.27-alpine AS runtime
+COPY --from=builder /app/dist /usr/share/nginx/html
+EXPOSE 80
+```
+
+`frontend/.dockerignore`：
+
+```text
+node_modules
+dist
+dist-ssr
+.git
+.gitignore
+.vscode
+.idea
+*.log
+npm-debug.log*
+.vite
+*.local
+```
+
+可选的 `frontend/docker/nginx-site.conf`（仅在镜像需要独立承担 SPA 回退时使用；若继续由 `deploy/nginx` 托管静态目录，则不要重复引入）：
+
+```nginx
+server {
+  listen 80;
+  server_name _;
+  root /usr/share/nginx/html;
+  index index.html;
+
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+
+  location /assets/ {
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+  }
+
+  location = /index.html {
+    add_header Cache-Control "no-cache";
+  }
+}
+```
+
+拓扑方案（必须显式选择，不得静默改变现状）：
+
+| 方案 | 做法 | 影响 | 建议 |
+|---|---|---|---|
+| A. 仅产出镜像 | 不改 compose，镜像用于 CI/离线交付 | 零拓扑变更，但生产仍走共享 Nginx + `dist` 挂载 | 推荐，风险最低 |
+| B. 前端镜像 + 现有 Nginx 反代 | 新增 `frontend` 服务，Nginx 增加 `location /` 反代 | 需改 compose 与 `deploy/nginx/nginx.conf` | 可选，需单独授权 |
+| C. 前端镜像替换共享 Nginx | 镜像内同时承担静态与 `/api/` 反代 | 改动最大，需把网关地址注入站点配置 | 不推荐，除非明确要求 |
+
+验证命令（避开宿主机 8080）：
+
+```powershell
+docker build -t rcyc/frontend:1.0.0 .\frontend
+docker run --rm -d --name rcyc-frontend-test -p 18080:80 rcyc/frontend:1.0.0
+Invoke-WebRequest http://localhost:18080/ -UseBasicParsing
+Invoke-WebRequest http://localhost:18080/dashboard -UseBasicParsing   # 应返回 index.html
+docker stop rcyc-frontend-test
+```
+
+验证必须覆盖：首页 200、深链 `/dashboard` 回退到 `index.html`、`/assets/` 资源 200、`index.html` 不缓存响应头、镜像内无 `node_modules` 与源码。
+
+Node 版本说明：仓库无 `engines` / `.nvmrc`，上例 `node:22-alpine` 与本机构建环境一致，属于 `[推断]`；Vite 5 要求 Node 18+，若 CI 固定其他主版本，必须改为对应固定标签并重新验证。
+
 ### 已知环境限制
 
 - 本机 Docker Desktop 可用，现有容器使用 `nginx:1.27-alpine`。

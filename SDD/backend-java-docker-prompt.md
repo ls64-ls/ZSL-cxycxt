@@ -59,6 +59,83 @@
 
 产物命名以实际 `mvn package` 结果为准；不得只凭规律假设。
 
+当前工作区已存在构建产物（`[观察]`）：`gateway-service-1.0.0.jar`（约 50 MB）、`user-service-1.0.0.jar`（约 40 MB）、`data-service-1.0.0.jar`（约 140 MB）、`ai-service-1.0.0.jar`（约 62 MB）、`curriculum-service-1.0.0.jar`（约 79 MB）。这解释了现有单阶段 Dockerfile 为何“当前可构建”，但不改变其不可独立复现的事实。
+
+### 推荐基线（参考草案，需裁决后落地）
+
+**Java 版本建议**：builder 使用 JDK 17，runtime 使用 `eclipse-temurin:17-jre`。理由：现有镜像与运行环境均为 17，POM 的 `source/target=8` 只决定字节码目标，8 字节码可在 17 运行时执行。该结论为 `[推断]`，必须通过完整构建与启动验证；若要求严格 JDK 8 运行时，需评估 Spring Boot 2.7 依赖与镜像可用性后再改。
+
+**构建上下文建议**：统一改为 `backend/`，按模块选择 Dockerfile。否则只能继续依赖宿主机预构建 JAR，无法实现自包含多阶段构建。该变更需单独授权，未授权时不得修改 compose。
+
+`user-service/Dockerfile`（其余服务替换模块名、端口与 JAR）：
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM maven:3.9-eclipse-temurin-17 AS builder
+WORKDIR /build
+
+COPY pom.xml ./
+COPY gateway-service/pom.xml gateway-service/
+COPY user-service/pom.xml user-service/
+COPY data-service/pom.xml data-service/
+COPY ai-service/pom.xml ai-service/
+COPY curriculum-service/pom.xml curriculum-service/
+
+RUN mvn -B -pl user-service -am -DskipTests dependency:go-offline
+
+COPY . .
+RUN mvn -B -pl user-service -am -DskipTests package
+
+FROM eclipse-temurin:17-jre AS runtime
+RUN groupadd --system app && useradd --system --gid app --home /app app
+WORKDIR /app
+COPY --from=builder --chown=app:app /build/user-service/target/user-service-1.0.0.jar app.jar
+USER app
+EXPOSE 8081
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+```
+
+说明：
+
+- 若 `dependency:go-offline` 在多模块下失败，可删除该行，仅保留 `mvn -B -pl <module> -am -DskipTests package`，并使用 BuildKit `--mount=type=cache,target=/root/.m2` 优化缓存。
+- 复制全部五个模块 POM 是必要的：Maven 加载父工程 reactor 时要求所有子模块目录存在。
+- 不得把父工程 `rcyc-backend` 当作运行产物。
+
+`backend/.dockerignore`（构建上下文为 `backend/` 时）：
+
+```text
+**/target
+.git
+.gitignore
+.idea
+.vscode
+*.iml
+*.log
+```
+
+`deploy/docker-compose.yml` 需要的最小改动（**参考补丁，未获授权不得应用**）：
+
+```yaml
+user-service:
+  build:
+    context: ../backend
+    dockerfile: user-service/Dockerfile
+```
+
+五个服务均按此方式改为根上下文 + 模块 Dockerfile；其余环境变量、依赖与端口保持不变。改上下文后，原 `build: ../backend/<module>` 写法必须全部替换，不能混用。
+
+验证命令（以 `user-service` 为例，避开宿主机 8080）：
+
+```powershell
+docker build -f .\backend\user-service\Dockerfile -t rcyc/user-service:1.0.0 .\backend
+docker compose -f .\deploy\docker-compose.yml build user-service
+docker compose -f .\deploy\docker-compose.yml up -d user-service
+docker logs --tail 50 rcyc-user-service
+docker exec rcyc-nginx sh -c "wget -qO- -T 8 http://user-service:8081/actuator/health"
+```
+
+验证必须覆盖：镜像构建成功、容器以非 root 用户启动、端口正确、Nacos 注册成功、`/actuator/health` 可访问、数据库连接正常。若依赖服务不可用，只能标记 `BLOCKED/PARTIAL`，不得声称服务可用。
+
 ### 运行环境约束
 
 - 本机 Docker Desktop 可用；现有容器以 `restart: unless-stopped` 运行。

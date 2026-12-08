@@ -59,9 +59,103 @@
 
 不得臆造新 AC；若 `docs/spec.md` 与 `docs/tasks.md` 映射缺失，按模板要求保守推断并标注置信度。
 
-### 角色与账号
+### 角色与演示账号（`[观察]`，来源 `DataSeeder`）
 
-固定六角色：`SYS_ADMIN`、`SEC_ADMIN`、`AUDITOR`、`MAJOR_LEADER`、`TEACHER`、`ANALYST`。默认账号 `admin / Admin@123`（`SYS_ADMIN`）。其他角色账号必须从 `docs/deployment.md`、`DataSeeder` 或用户提供的信息中读取，不得猜测密码。
+固定六角色，每个角色一个演示账号，密码统一为 `Admin@123`：
+
+| 用户名 | 角色编码 | 角色名称 | E2E 用途 |
+|---|---|---|---|
+| `admin` | `SYS_ADMIN` | 系统管理员 | 全功能、`/system`、审计 |
+| `security` | `SEC_ADMIN` | 安全管理员 | 安全策略、审计确认、`/system` |
+| `auditor` | `AUDITOR` | 审计员 | 审计只读核查 |
+| `leader` | `MAJOR_LEADER` | 专业负责人 | 专业调整建议提交与采纳 |
+| `teacher` | `TEACHER` | 教师 | 课程、知识技能点、项目案例维护 |
+| `analyst` | `ANALYST` | 数据分析员 | 数据导入、看板、报告 |
+
+账号来源为 `backend/user-service/.../config/DataSeeder.java`。若数据库已存在同名账号，密码不会被重置；执行前必须用登录接口确认账号可用，不得假定种子数据一定生效。
+
+### AC 清单与页面入口基线（`[推断]`，执行前必须按 `docs/spec.md` 原文复核）
+
+`docs/spec.md` 当前共 **36 条 AC**。下表仅用于启动侦查，不替代 AC 原文，也不得据此新增或改写验收语义。
+
+| AC | 语义（待复核） | 预期入口 | E2E 初判 |
+|---|---|---|---|
+| AC-AUTH-01 | 正确账号登录成功并进入系统 | `/login` → `/dashboard` | 适合 |
+| AC-AUTH-02 | 错误凭据登录失败并提示 | `/login` | 适合 |
+| AC-BIZ-01 | 业务主流程可完成 | 待复核 | 适合部分 |
+| AC-BIZ-02 | 角色隔离与菜单/按钮可见性 | 多路由 + `/system` | 适合（多账号） |
+| AC-BIZ-03 | 权限内写操作成功 | 待复核 | 适合部分 |
+| AC-BIZ-04 | 越权访问被拒绝 | `/403`、受限路由 | 适合 |
+| AC-DATA-01 | 岗位样本导入成功 | `/import` | 适合部分（异步任务） |
+| AC-DATA-02 | 数据可溯源 | `/jobs` | 适合 |
+| AC-DATA-03 | 重复导入去重/覆盖 | `/import`、`/jobs` | 部分（依赖初始数据） |
+| AC-DATA-04 | 数据质量校验与错误提示 | `/import` | 部分（需构造坏文件） |
+| AC-DATA-05 | 自然语言语义检索 | `/jobs` | **不适合**（Elasticsearch 已移除） |
+| AC-AI-01 | 岗位技能抽取成功 | `/ai` | 适合 |
+| AC-AI-02 | 抽取输入校验/失败 | `/ai` | 适合 |
+| AC-AI-03 | 人才需求预测 | `/ai` | 适合 |
+| AC-AI-04 | 预测历史 | `/ai` | 适合 |
+| AC-AI-05 | 模型不可用时的显式失败 | `/ai` | 部分（依赖模型配置） |
+| AC-AI-06 | 企业行业识别 | `/ai` | 适合 |
+| AC-AI-07 | 导入字段映射预览 | `/import` | 适合部分（文件上传） |
+| AC-AI-08 | 调整建议生成（AI 辅助） | `/adjustments` | 部分（依赖当期数据） |
+| AC-CUR-01 | 课程与统计总览 | `/curriculum` | 适合 |
+| AC-CUR-02 | 课程新增/编辑 | `/curriculum` | 适合 |
+| AC-CUR-03 | 知识技能点关联 | `/curriculum` | 适合部分 |
+| AC-CUR-04 | 课程数据校验失败 | `/curriculum` | 适合 |
+| AC-CUR-05 | 项目案例维护 | `/curriculum` | 适合 |
+| AC-ADJ-01 | 年度调整建议生成 | `/adjustments` | 部分（数据依赖） |
+| AC-ADJ-02 | 建议采纳 | `/adjustments` | 适合部分 |
+| AC-ADJ-03 | 重复采纳/终态保护 | `/adjustments` | 适合 |
+| AC-ADJ-04 | 评审进度展示 | `/adjustments` | 适合 |
+| AC-ADJ-05 | 数据依赖不可用时显式失败 | `/adjustments` | 部分（需构造失败） |
+| AC-LLM-01 | 模型列表与新增 | `/ai` | 适合 |
+| AC-LLM-02 | 当前模型切换与唯一性 | `/ai` | 适合 |
+| AC-LLM-03 | 当前模型不可删除/停用 | `/ai` | 适合 |
+| AC-SYS-01 | 用户管理 | `/system` | 适合 |
+| AC-SYS-02 | 角色分配 | `/system` | 适合 |
+| AC-SYS-03 | 审计记录可查 | `/system` | 适合 |
+| AC-UI-01 | 导航、页面访问与路由守卫 | 全局 + `MainLayout` | 适合 |
+
+### 测试数据与隔离基线（`[观察]` + `[推断]`）
+
+- 可用样例：`data/samples/demo_jobs_5000.csv`（约 2 MB）、`data/samples/cnopendata_jobs_sample.xlsx`（约 267 KB）。
+- `data/import/` 下已有历史导入文件，属于运行数据，不得作为“干净基线”或在测试中删除。
+- 导入是异步任务：必须轮询任务状态，禁止固定 `sleep`；断言以任务终态、列表数量和溯源字段为准。
+- 业务不变量会直接影响断言：重复导入按“企业 + 岗位 + 采集日期”覆盖（INV-02）；审批仅允许“待审批 → 已通过/已驳回”单向流转（INV-06）；年度建议重生成不得覆盖已采纳（INV-07）。
+- 写操作会污染真实 MySQL。优先使用唯一前缀（如 `E2E-<时间戳>`）创建测试数据；清理必须通过业务 API 或经授权的测试库重置，**禁止**直接 `DELETE` 全表、清空数据卷或重置容器。
+- 涉及审批、采纳、模型切换、用户变更的用例应串行执行，避免共享状态互相干扰。
+
+### 当前 E2E 基础设施（`[观察]`）
+
+- 仓库中**未发现** `playwright.config.*`、`*.spec.ts`、`*.e2e.ts` 或 `@playwright/test` 依赖。
+- 前端 `package.json` 只有 `dev`、`build`、`preview` 脚本，无测试脚本。
+- 前端源码中 `data-testid` / `data-test` / `data-qa` 命中数为 **0**，首轮只能依赖角色、标签、文案与稳定 CSS；缺失测试属性必须列为建议，不得擅自改业务组件。
+- 结论：当前无 Playwright 基础设施，属“从零搭建”场景；新增依赖属于网络操作，必须获得单独明确授权。
+
+### 推荐 Playwright 基线（`[推断]`，需授权后落地）
+
+```ts
+// frontend/playwright.config.ts（参考草案）
+import { defineConfig } from '@playwright/test'
+
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: false,          // 共享数据库，先串行
+  retries: 0,
+  use: {
+    baseURL: 'http://localhost/',
+    viewport: { width: 1440, height: 900 },
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure'
+  },
+  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }]
+})
+```
+
+- 认证态：优先通过登录接口或 UI 登录生成 `storageState`，按角色复用；具体 JWT 存储键以侦查结果为准。
+- 不启用 `webServer`：项目由 Docker 常驻运行；若改用 `npm run dev`，需说明与 8080 代理的差异。
+- 目标视口以 `docs/prototype-plan.md` 已批准值为准；未批准时先确认，不得自行假定。
 
 ### 当前 E2E 基础设施（`[观察]`）
 
